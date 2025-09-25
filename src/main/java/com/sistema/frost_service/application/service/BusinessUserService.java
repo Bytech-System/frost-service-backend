@@ -7,71 +7,82 @@ import com.sistema.frost_service.application.formatter.CNPJFormatter;
 import com.sistema.frost_service.domain.model.BusinessUser;
 import com.sistema.frost_service.exceptions.BusinessNotFoundException;
 import com.sistema.frost_service.infrastructure.repository.BusinessUserRepository;
+import com.sistema.frost_service.util.SecurityUtils;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 public class BusinessUserService {
 
-    private final BusinessUserRepository businessUserRepository;
-    private final BusinessUserMapper businessUserMapper;
+    private final BusinessUserRepository repository;
     private final CNPJFormatter cnpjFormatter;
 
-    // ✅ ÚNICO CONSTRUTOR COM TODAS AS DEPENDÊNCIAS
-    public BusinessUserService(BusinessUserRepository businessUserRepository,
-                               BusinessUserMapper businessUserMapper,
-                               CNPJFormatter cnpjFormatter) {
-        this.businessUserRepository = businessUserRepository;
-        this.businessUserMapper = businessUserMapper;
+    public BusinessUserService(BusinessUserRepository repository, CNPJFormatter cnpjFormatter) {
+        this.repository = repository;
         this.cnpjFormatter = cnpjFormatter;
     }
 
-    public BusinessUserDTOResponse addBusinessUser(BusinessUserDTORequest businessUserDTORequest) {
-        BusinessUser businessUser = businessUserMapper.toEntity(businessUserDTORequest);
-        BusinessUser savedBusinessUser = businessUserRepository.save(businessUser);
-        return businessUserMapper.toDto(savedBusinessUser);
-    }
+    // Criar usuário
+    public BusinessUserDTOResponse addBusinessUser(BusinessUserDTORequest dto) {
+        // Validar CNPJ
+        String validCnpj = cnpjFormatter.toValidCNPJ(dto.getCnpj());
+        dto.setCnpj(validCnpj);
 
-    public List<BusinessUserDTOResponse> findAllBusinessUsers() {
-        List<BusinessUser> businessUsers = businessUserRepository.findAll();
-        List<BusinessUserDTOResponse> businessUserDTOResponses = new ArrayList<>();
-        for (BusinessUser businessUser : businessUsers) {
-            businessUserDTOResponses.add(businessUserMapper.toDto(businessUser));
+        if (repository.existsByCnpj(validCnpj)) {
+            throw new IllegalArgumentException("CNPJ já cadastrado!");
         }
-        return businessUserDTOResponses;
+
+        // Criar entidade e gerar hash/salt
+        BusinessUser user = BusinessUserMapper.toEntity(dto);
+
+        BusinessUser saved = repository.save(user);
+        return BusinessUserMapper.toDto(saved);
     }
 
-    public BusinessUserDTOResponse findBusinessUserById(Long id) {
-        BusinessUser businessUser = businessUserRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
-
-        return BusinessUserMapper.toDto(businessUser);
+    // Listar todos
+    public List<BusinessUserDTOResponse> findAllBusinessUsers() {
+        return repository.findAll().stream()
+                .map(BusinessUserMapper::toDto)
+                .collect(Collectors.toList());
     }
 
-    public BusinessUserDTOResponse editBusinessUser(Long id, BusinessUserDTORequest request) {
-        BusinessUser existingBusinessUser = businessUserRepository.findById(id)
-                .orElseThrow(() -> new BusinessNotFoundException("Usuário de id " + id + " não encontrado!"));
-
-        String validCnpj = cnpjFormatter.toValidCNPJ(request.getCnpj());
-        request.setCnpj(validCnpj);
-
-        String formattedCnpj = cnpjFormatter.toFormatCNPJ(validCnpj);
-
-       /* if (businessUserRepository.existsByCnpj(validCnpj)) {
-            throw new IllegalArgumentException("CNPJ já existente!");
-        }*/
-
-        BusinessUser updatedBusinessUser = businessUserRepository.save(existingBusinessUser);
-        return businessUserMapper.toDto(updatedBusinessUser);
+    // Buscar por CNPJ
+    public BusinessUserDTOResponse findByCnpj(String cnpj) {
+        String validCnpj = cnpjFormatter.toValidCNPJ(cnpj);
+        return repository.findByCnpj(validCnpj)
+                .map(BusinessUserMapper::toDto)
+                .orElseThrow(() -> new BusinessNotFoundException("Usuário com CNPJ " + cnpj + " não encontrado"));
     }
 
-    public void deleteBusinessUser(Long id) {
-        BusinessUser existingBusiness = businessUserRepository.findById(id).orElseThrow(() -> new BusinessNotFoundException("CNPJ  " + id + " não encontrado!"));
-        businessUserRepository.delete(existingBusiness);
+    // Editar por CNPJ
+    public BusinessUserDTOResponse editBusinessUser(String cnpj, BusinessUserDTORequest dto) {
+        String validCnpj = cnpjFormatter.toValidCNPJ(cnpj);
+        BusinessUser existing = repository.findByCnpj(validCnpj)
+                .orElseThrow(() -> new BusinessNotFoundException("Usuário com CNPJ " + cnpj + " não encontrado"));
+
+        existing.setLegalName(dto.getLegalName());
+        existing.setTradeName(dto.getTradeName());
+        existing.setEmail(dto.getEmail());
+        existing.setUsertype(dto.getUsertype());
+
+        if (dto.getPasswordHash() != null && !dto.getPasswordHash().isEmpty()) {
+            String salt = SecurityUtils.generateSalt();
+            String hash = SecurityUtils.hashPassword(dto.getPasswordHash(), salt);
+            existing.setSalt(salt);
+            existing.setPasswordHash(hash);
+        }
+
+        BusinessUser updated = repository.save(existing);
+        return BusinessUserMapper.toDto(updated);
+    }
+
+    // Deletar por CNPJ
+    public void deleteBusinessUser(String cnpj) {
+        String validCnpj = cnpjFormatter.toValidCNPJ(cnpj);
+        BusinessUser existing = repository.findByCnpj(validCnpj)
+                .orElseThrow(() -> new BusinessNotFoundException("Usuário com CNPJ " + cnpj + " não encontrado"));
+        repository.delete(existing);
     }
 }
-
-
-

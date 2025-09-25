@@ -29,14 +29,14 @@ public class CustomerUserService {
     public CustomerUserDTOResponse addUser(CustomerUserDTORequest customerUserDTORequest) {
         CustomerUser customerUser = customerUserMapper.toEntity(customerUserDTORequest);
         CustomerUser savedCustomerUser = customerUserRepository.save(customerUser);
-        return customerUserMapper.toDto(savedCustomerUser);
+        return CustomerUserMapper.toDto(savedCustomerUser);
     }
 
     public List<CustomerUserDTOResponse> findAllUsers() {
         List<CustomerUser> customers = customerUserRepository.findAll();
         List<CustomerUserDTOResponse> dtos = new ArrayList<>();
         for (CustomerUser customer : customers) {
-            dtos.add(customerUserMapper.toDto(customer));
+            dtos.add(CustomerUserMapper.toDto(customer));
         }
         return dtos;
     }
